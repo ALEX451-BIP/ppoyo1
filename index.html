@@ -1,0 +1,349 @@
+// DATOS INICIALES Y CONFIGURACIÓN
+const defaultPassword = "hoyo1";
+let currentPassword = localStorage.getItem('systemPassword') || defaultPassword;
+let products = JSON.parse(localStorage.getItem('products')) || [];
+let sales = JSON.parse(localStorage.getItem('sales')) || [];
+let suppliers = JSON.parse(localStorage.getItem('suppliers')) || [];
+let editingProductId = null;
+
+// INICIALIZACIÓN
+document.addEventListener('DOMContentLoaded', function() {
+    loadTheme();
+    updateProductsSelect();
+    renderProductsTable();
+    renderSalesHistory();
+    renderSuppliersTable();
+    setupEventListeners();
+});
+
+function setupEventListeners() {
+    document.getElementById('quantityInput').addEventListener('input', calculateTotal);
+    document.getElementById('amountReceived').addEventListener('input', calculateChange);
+    document.getElementById('productSelect').addEventListener('change', updateUnitPrice);
+    
+    // Permitir login con Enter
+    document.getElementById('passwordInput').addEventListener('keypress', function(e) {
+        if (e.key === 'Enter') {
+            login();
+        }
+    });
+}
+
+// SISTEMA DE LOGIN
+function login() {
+    const passwordInput = document.getElementById('passwordInput');
+    const errorDiv = document.getElementById('loginError');
+    
+    if (passwordInput.value === currentPassword) {
+        document.getElementById('loginScreen').style.display = 'none';
+        document.getElementById('mainApp').style.display = 'flex';
+    } else {
+        errorDiv.style.display = 'block';
+        passwordInput.value = '';
+        setTimeout(() => errorDiv.style.display = 'none', 3000);
+    }
+}
+
+// SISTEMA DE PESTAÑAS
+function showTab(event, tabName) {
+    document.querySelectorAll('.tab-content').forEach(tab => {
+        tab.classList.remove('active');
+    });
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+        btn.classList.remove('active');
+    });
+    
+    document.getElementById(tabName).classList.add('active');
+    event.target.classList.add('active');
+}
+
+// GESTIÓN DE PRODUCTOS
+function updateProductsSelect() {
+    const select = document.getElementById('productSelect');
+    select.innerHTML = '<option value="">Seleccionar producto...</option>';
+    
+    products.forEach(product => {
+        if (product.stock > 0) {
+            const option = document.createElement('option');
+            option.value = product.id;
+            option.textContent = `${product.name} (Stock: ${product.stock})`;
+            option.dataset.price = product.price;
+            select.appendChild(option);
+        }
+    });
+}
+
+function updateUnitPrice() {
+    const selectedOption = document.getElementById('productSelect').selectedOptions[0];
+    const unitPriceInput = document.getElementById('unitPrice');
+    
+    if (selectedOption && selectedOption.dataset.price) {
+        unitPriceInput.value = selectedOption.dataset.price;
+        calculateTotal();
+    } else {
+        unitPriceInput.value = '';
+    }
+}
+
+function calculateTotal() {
+    const quantity = parseInt(document.getElementById('quantityInput').value) || 0;
+    const unitPrice = parseFloat(document.getElementById('unitPrice').value) || 0;
+    document.getElementById('totalAmount').value = (quantity * unitPrice).toFixed(2);
+    calculateChange();
+}
+
+function calculateChange() {
+    const total = parseFloat(document.getElementById('totalAmount').value) || 0;
+    const received = parseFloat(document.getElementById('amountReceived').value) || 0;
+    document.getElementById('changeAmount').value = (received - total).toFixed(2);
+}
+
+// PROCESAR VENTA
+function processSale() {
+    const productId = document.getElementById('productSelect').value;
+    const quantity = parseInt(document.getElementById('quantityInput').value);
+    const paymentMethod = document.getElementById('paymentMethod').value;
+    const total = parseFloat(document.getElementById('totalAmount').value);
+    
+    if (!productId || quantity <= 0) {
+        alert('Complete todos los campos correctamente');
+        return;
+    }
+    
+    const product = products.find(p => p.id == productId);
+    if (product.stock < quantity) {
+        alert('Stock insuficiente');
+        return;
+    }
+    
+    // Actualizar stock
+    product.stock -= quantity;
+    
+    // Registrar venta
+    const sale = {
+        id: Date.now(),
+        date: new Date().toLocaleString(),
+        productId: productId,
+        productName: product.name,
+        quantity: quantity,
+        total: total,
+        paymentMethod: paymentMethod
+    };
+    
+    sales.unshift(sale);
+    
+    // Guardar y actualizar
+    saveData();
+    updateProductsSelect();
+    renderProductsTable();
+    renderSalesHistory();
+    
+    // Limpiar formulario
+    document.getElementById('productSelect').value = '';
+    document.getElementById('quantityInput').value = 1;
+    document.getElementById('unitPrice').value = '';
+    document.getElementById('totalAmount').value = '';
+    document.getElementById('amountReceived').value = '';
+    document.getElementById('changeAmount').value = '';
+    
+    alert('✅ Venta registrada exitosamente');
+}
+
+// GESTIÓN COMPLETA DE PRODUCTOS
+function saveProduct() {
+    const name = document.getElementById('productName').value.trim();
+    const stock = parseInt(document.getElementById('productStock').value);
+    const price = parseFloat(document.getElementById('productPrice').value);
+    
+    if (!name || isNaN(stock) || isNaN(price)) {
+        alert('Complete todos los campos correctamente');
+        return;
+    }
+    
+    if (editingProductId) {
+        // Editar producto existente
+        const product = products.find(p => p.id === editingProductId);
+        product.name = name;
+        product.stock = stock;
+        product.price = price;
+    } else {
+        // Nuevo producto
+        const product = {
+            id: Date.now(),
+            name: name,
+            stock: stock,
+            price: price
+        };
+        products.push(product);
+    }
+    
+    saveData();
+    renderProductsTable();
+    updateProductsSelect();
+    cancelEdit();
+}
+
+function editProduct(id) {
+    const product = products.find(p => p.id === id);
+    if (product) {
+        document.getElementById('productName').value = product.name;
+        document.getElementById('productStock').value = product.stock;
+        document.getElementById('productPrice').value = product.price;
+        
+        editingProductId = id;
+        document.getElementById('saveProductBtn').textContent = '💾 Actualizar Producto';
+        document.getElementById('cancelEditBtn').style.display = 'inline-block';
+    }
+}
+
+function deleteProduct(id) {
+    if (confirm('¿Está seguro de eliminar este producto?')) {
+        products = products.filter(p => p.id !== id);
+        saveData();
+        renderProductsTable();
+        updateProductsSelect();
+    }
+}
+
+function cancelEdit() {
+    editingProductId = null;
+    document.getElementById('productName').value = '';
+    document.getElementById('productStock').value = '';
+    document.getElementById('productPrice').value = '';
+    document.getElementById('saveProductBtn').textContent = '💾 Guardar Producto';
+    document.getElementById('cancelEditBtn').style.display = 'none';
+}
+
+function renderProductsTable() {
+    const tbody = document.querySelector('#productsTable tbody');
+    tbody.innerHTML = '';
+    
+    products.forEach(product => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${product.name}</td>
+            <td>${product.stock}</td>
+            <td>$${product.price.toFixed(2)}</td>
+            <td>
+                <button class="action-btn btn-edit" onclick="editProduct(${product.id})">✏️</button>
+                <button class="action-btn btn-delete" onclick="deleteProduct(${product.id})">🗑️</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// GESTIÓN DE PROVEEDORES
+function saveSupplier() {
+    const name = document.getElementById('supplierName').value.trim();
+    const phone = document.getElementById('supplierPhone').value.trim();
+    
+    if (!name || !phone) {
+        alert('Complete todos los campos');
+        return;
+    }
+    
+    const supplier = {
+        id: Date.now(),
+        name: name,
+        phone: phone
+    };
+    
+    suppliers.push(supplier);
+    saveData();
+    renderSuppliersTable();
+    
+    // Limpiar formulario
+    document.getElementById('supplierName').value = '';
+    document.getElementById('supplierPhone').value = '';
+}
+
+function deleteSupplier(id) {
+    if (confirm('¿Está seguro de eliminar este proveedor?')) {
+        suppliers = suppliers.filter(s => s.id !== id);
+        saveData();
+        renderSuppliersTable();
+    }
+}
+
+function contactSupplier(phone) {
+    window.open(`https://wa.me/${phone}`, '_blank');
+}
+
+function renderSuppliersTable() {
+    const tbody = document.querySelector('#suppliersTable tbody');
+    tbody.innerHTML = '';
+    
+    suppliers.forEach(supplier => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${supplier.name}</td>
+            <td>${supplier.phone}</td>
+            <td>
+                <button class="action-btn btn-success" onclick="contactSupplier('${supplier.phone}')">📞 Contactar</button>
+                <button class="action-btn btn-delete" onclick="deleteSupplier(${supplier.id})">🗑️</button>
+            </td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// HISTORIAL DE VENTAS
+function renderSalesHistory() {
+    const tbody = document.querySelector('#salesHistory tbody');
+    tbody.innerHTML = '';
+    
+    sales.forEach(sale => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+            <td>${sale.date}</td>
+            <td>${sale.productName}</td>
+            <td>${sale.quantity}</td>
+            <td>$${sale.total.toFixed(2)}</td>
+            <td>${sale.paymentMethod}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+}
+
+// CONFIGURACIÓN
+function changePassword() {
+    const newPassword = document.getElementById('newPassword').value.trim();
+    if (newPassword) {
+        currentPassword = newPassword;
+        localStorage.setItem('systemPassword', newPassword);
+        alert('✅ Contraseña actualizada correctamente');
+        document.getElementById('newPassword').value = '';
+    } else {
+        alert('Ingrese una nueva contraseña');
+    }
+}
+
+function loadTheme() {
+    const savedTheme = localStorage.getItem('theme') || 'light';
+    document.documentElement.setAttribute('data-theme', savedTheme);
+    document.getElementById('themeSelect').value = savedTheme;
+    
+    const savedColor = localStorage.getItem('primaryColor') || '#2563eb';
+    document.documentElement.style.setProperty('--primary-color', savedColor);
+    document.getElementById('colorPicker').value = savedColor;
+}
+
+function changeTheme() {
+    const theme = document.getElementById('themeSelect').value;
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('theme', theme);
+}
+
+function changePrimaryColor() {
+    const color = document.getElementById('colorPicker').value;
+    document.documentElement.style.setProperty('--primary-color', color);
+    localStorage.setItem('primaryColor', color);
+}
+
+// UTILIDADES
+function saveData() {
+    localStorage.setItem('products', JSON.stringify(products));
+    localStorage.setItem('sales', JSON.stringify(sales));
+    localStorage.setItem('suppliers', JSON.stringify(suppliers));
+}
